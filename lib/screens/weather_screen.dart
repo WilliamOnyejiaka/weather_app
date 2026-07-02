@@ -6,6 +6,7 @@ import 'package:weather_app/repositories/weather_repository.dart';
 import 'package:weather_app/state/weather_state.dart';
 import 'package:weather_app/utils/location.dart';
 import 'package:weather_app/widgets/weather_display.dart';
+import 'package:internet_connection_checker_plus/internet_connection_checker_plus.dart';
 
 class WeatherScreen extends StatefulWidget {
   const WeatherScreen({super.key});
@@ -18,6 +19,7 @@ class _WeatherScreenState extends State<WeatherScreen>
     with WidgetsBindingObserver {
   WeatherState _state = WeatherState();
   Timer? _refreshTimer;
+  StreamSubscription<InternetStatus>? _connectivitySubscription;
 
   void _startTimer() {
     _refreshTimer?.cancel();
@@ -33,12 +35,22 @@ class _WeatherScreenState extends State<WeatherScreen>
     WidgetsBinding.instance.addObserver(this);
     _refresh();
     _startTimer();
+
+    _connectivitySubscription = InternetConnection().onStatusChange.listen((
+      status,
+    ) {
+      final isConnected = status == InternetStatus.connected;
+      if (isConnected) {
+        _refresh();
+      }
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
+    _connectivitySubscription?.cancel();
     super.dispose();
   }
 
@@ -54,6 +66,27 @@ class _WeatherScreenState extends State<WeatherScreen>
 
   Future<void> _refresh() async {
     if (_state.status == RequestStatus.loading) return;
+    final hasInternet = await InternetConnection().hasInternetAccess;
+
+    if (!hasInternet) {
+      if (_state.data == null) {
+        setState(() {
+          _state = _state.copyWith(
+            status: RequestStatus.error,
+            errorMessage: 'No internet connection',
+          );
+        });
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No internet connection — showing last known weather',
+            ),
+          ),
+        );
+      }
+      return;
+    }
 
     if (_state.data == null) {
       setState(() => _state = _state.copyWith(status: RequestStatus.loading));
